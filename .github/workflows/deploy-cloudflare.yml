@@ -317,3 +317,172 @@ jobs:
         run: |
           echo "No canonical runtime, signer, or deploy-control bytes changed."
           echo "Cloudflare deployment skipped; owner spend remains USD 0."
+
+  deploy_pivot_observatory:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'pivot/universal-money-radar-r1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PIVOT_BRANCH: pivot/universal-money-radar-r1
+      MAIN_CONFIG: cloudflare/order034/wrangler.order034.main.jsonc
+      PROD_URL: https://atm.simondalmasso44.workers.dev
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Authorized-ref and exact-head guard
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin "$PIVOT_BRANCH"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_SHA"
+          echo "AUTHORIZED_PIVOT_DEPLOY=1 exact_head=$SOURCE_SHA"
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22.16.0'
+
+      - name: Exact tested-head and credential guard
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+
+      - name: Inject exact GitHub SHA
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const fs = require('fs');
+          const sha = process.env.SOURCE_SHA;
+          if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('invalid SOURCE_SHA');
+          const mainPath = process.env.MAIN_CONFIG;
+          const main = JSON.parse(fs.readFileSync(mainPath, 'utf8'));
+          if (main.name !== 'atm' || main.vars?.EXECUTION_ENABLED !== 'true') throw new Error('main config invariant failed');
+          main.vars.ATM_GIT_SHA = sha;
+          main.preview_urls = true;
+          fs.writeFileSync(mainPath, JSON.stringify(main, null, 2) + '\n');
+          NODE
+
+      - name: Wrangler dry-run main
+        run: npx --yes wrangler@4.119.0 deploy --dry-run --outdir .wrangler-order009-pivot --config "$MAIN_CONFIG"
+
+      - name: Capture current main production version
+        id: previous
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.119.0 deployments list --json --config "$MAIN_CONFIG" > "$RUNNER_TEMP/deployments-before.json"
+          node - <<'NODE' >> "$GITHUB_OUTPUT"
+          const fs = require('fs');
+          const raw = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/deployments-before.json', 'utf8'));
+          const seen = new Set(), objects = [];
+          const walk = x => { if (!x || typeof x !== 'object' || seen.has(x)) return; seen.add(x); objects.push(x); for (const v of Object.values(x)) walk(v); };
+          walk(raw);
+          for (const obj of objects) {
+            if (!Array.isArray(obj.versions)) continue;
+            const v = obj.versions.find(x => Number(x?.percentage) === 100 && typeof x?.version_id === 'string');
+            if (v) { console.log('version_id=' + v.version_id); process.exit(0); }
+          }
+          throw new Error('unable to resolve current main production version');
+          NODE
+
+      - name: Upload main candidate without production traffic
+        id: upload
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.119.0 versions upload --config "$MAIN_CONFIG" --tag "$SOURCE_SHA" --message "ORDER-009 pivot observatory $SOURCE_SHA" 2>&1 | tee "$RUNNER_TEMP/main-upload.log"
+          node - <<'NODE' >> "$GITHUB_OUTPUT"
+          const fs = require('fs');
+          const output = fs.readFileSync(process.env.RUNNER_TEMP + '/main-upload.log', 'utf8');
+          const match = output.match(/Worker Version ID:\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/i);
+          if (!match) throw new Error('main upload did not return a Worker Version ID');
+          console.log('version_id=' + match[1]);
+          NODE
+
+      - name: Stage main candidate at zero percent
+        run: |
+          set -euo pipefail
+          PREVIOUS="${{ steps.previous.outputs.version_id }}"
+          NEW="${{ steps.upload.outputs.version_id }}"
+          test -n "$PREVIOUS"
+          test -n "$NEW"
+          attempt=1
+          max_attempts=5
+          while true; do
+            if npx --yes wrangler@4.119.0 versions deploy "$PREVIOUS@100%" "$NEW@0%" -y --config "$MAIN_CONFIG" --message "ORDER-009 zero-percent smoke $SOURCE_SHA"; then
+              break
+            fi
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "ERROR: Cloudflare did not make the uploaded version deployable after $max_attempts attempts."
+              exit 1
+            fi
+            delay=$((attempt * 2))
+            echo "Cloudflare version not yet deployable; retrying in ${delay}s (attempt $((attempt + 1))/$max_attempts)."
+            sleep "$delay"
+            attempt=$((attempt + 1))
+          done
+
+      - name: Candidate exact-SHA smoke with main rollback
+        env:
+          BASE_URL: ${{ env.PROD_URL }}
+          EXPECTED_SHA: ${{ env.SOURCE_SHA }}
+          VERSION_OVERRIDE_ID: ${{ steps.upload.outputs.version_id }}
+          PREVIOUS_VERSION_ID: ${{ steps.previous.outputs.version_id }}
+        run: |
+          set -euo pipefail
+          set +e
+          node scripts/order051-smoke.mjs
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            npx --yes wrangler@4.119.0 versions deploy "$PREVIOUS_VERSION_ID@100%" -y --config "$MAIN_CONFIG" --message "ORDER-009 pivot candidate rollback"
+            exit "$rc"
+          fi
+
+      - name: Promote exact main version
+        run: |
+          set -euo pipefail
+          NEW="${{ steps.upload.outputs.version_id }}"
+          npx --yes wrangler@4.119.0 versions deploy "$NEW@100%" -y --config "$MAIN_CONFIG" --message "ORDER-009 pivot observatory $SOURCE_SHA"
+
+      - name: Production exact-SHA smoke with main rollback
+        env:
+          BASE_URL: ${{ env.PROD_URL }}
+          EXPECTED_SHA: ${{ env.SOURCE_SHA }}
+          PREVIOUS_VERSION_ID: ${{ steps.previous.outputs.version_id }}
+        run: |
+          set -euo pipefail
+          set +e
+          node scripts/order051-smoke.mjs
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            npx --yes wrangler@4.119.0 versions deploy "$PREVIOUS_VERSION_ID@100%" -y --config "$MAIN_CONFIG" --message "ORDER-009 pivot production rollback"
+            exit "$rc"
+          fi
+
+      - name: Pivot deployment proof
+        if: success()
+        run: |
+          {
+            echo "### ATM ORDER-009 pivot observatory deployment"
+            echo "- source_sha: $SOURCE_SHA"
+            echo "- pivot_branch: $PIVOT_BRANCH"
+            echo "- authorized_ref: $PIVOT_BRANCH"
+            echo "- exact_head_guard: PASS"
+            echo "- main_candidate_version: ${{ steps.upload.outputs.version_id }}"
+            echo "- main_previous_version: ${{ steps.previous.outputs.version_id }}"
+            echo "- zero_percent_main_smoke: PASS"
+            echo "- production_exact_sha_smoke: PASS"
+            echo "- economic_mutation_authority: NONE"
+            echo "- owner_out_of_pocket_usd: 0"
+          } >> "$GITHUB_STEP_SUMMARY"

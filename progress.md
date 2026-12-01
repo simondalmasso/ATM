@@ -302,3 +302,14 @@ GitHub `main` and GitLab mirror are aligned at `a6aef9f60db7ecbe7f5ebc848ce24571
 - Current production `/api/status` readback at `2026-10-18T15:15:59Z` still shows `submission_id=c2fd...`, `pending=1`, `last_external_readback=null`, `accepted=0`, `paid=0`. The evidence record is corrected, but runtime journal was NOT mutated. A supported deterministic ledger transition is still required to clear the stale pending counter.
 - No replacement submission, claim, account/application, owner spend, or runtime deployment was performed. `PAID_EXTERNAL=0`.
 - Evidence record: [taskmarket-readback-2026-10-18.json](https://github.com/simondalmasso/ATM/blob/main/research/current/taskmarket-readback-2026-10-18.json) (pending protected merge of the correlation correction).
+
+
+## ORDER-009 — controlled exact-head pivot deploy path (2026-12-01)
+
+- Issue simondalmasso/ATM#38 identifies the P0 defect: the canonical Cloudflare deploy path only fires for `main` pushes, so the authorized pivot branch `pivot/universal-money-radar-r1` can never reach the production Worker `atm`.
+- Added a dedicated `deploy_pivot_observatory` job to `.github/workflows/deploy-cloudflare.yml`. It runs only after a successful ATM CI `push` run on exactly `pivot/universal-money-radar-r1`, re-fetches the branch and requires `FETCH_HEAD == SOURCE_SHA` so stale runs cannot overwrite a newer authorized build.
+- The job deploys the same canonical Worker `atm` (name/`EXECUTION_ENABLED` invariants enforced), binds `ATM_GIT_SHA` to the exact CI head SHA, stages the candidate at 0%, runs the existing `scripts/order051-smoke.mjs` exact-SHA smoke against the version override, promotes to 100%, re-runs production exact-SHA smoke, and rolls back to the previous version on any failure. Deployments stay serialized under the existing `atm-cloudflare-production` concurrency group with `cancel-in-progress: false`.
+- The pivot path grants no economic mutation authority, touches no signer, and records `owner_out_of_pocket_usd: 0` in the deployment proof.
+- `ci.yml` now also runs ATM CI on pushes to the authorized pivot branch so the `workflow_run` deploy trigger can fire; all other branches remain non-deploying.
+- Added `cloudflare/order034/ATM-ORDER009-PIVOT-DEPLOY-GATE-TEST.mjs` and wired it into CI. It statically enforces the authorized-ref allowlist (exactly `main` + pivot branch, no wildcards), the exact-head guard, zero-percent staging, smoke/rollback reuse, and zero-spend/no-authority invariants.
+- Scope note: this change implements the ORDER-009 P0.1 controlled deployment path only. Live radar publication acceptance (P0.2) and source-registry expansion (P1+) remain subject to AUD review on the pivot branch itself. No task was claimed or submitted; `PAID_EXTERNAL=0`; owner spend USD 0.
