@@ -1,3 +1,42 @@
+# ATM CURRENT CHECKPOINT — ORDER-082 REPOSITORY AUDIT
+
+Updated: 2026-12-08.
+Canonical GitHub main at audit: `752caac86fdd752a6ce7471032ad3b7399115bed`.
+Scope: repository/code/workflow review and documentation hygiene only. No runtime, signer, cron, secrets, wallet, payment, task, or production mutation.
+
+## Current provenance
+
+- Exact-main ATM CI [40724245617](https://github.com/simondalmasso/ATM/actions/runs/40724245617): SUCCESS; Worker behavior, Python policy, and repository integrity passed.
+- GitLab downstream mirror [40724245534](https://github.com/simondalmasso/ATM/actions/runs/40724245534): SUCCESS; canonical-main parity passed.
+- Cloudflare Deploy workflow [40724295623](https://github.com/simondalmasso/ATM/actions/runs/40724295623): SUCCESS, but production-change detection reported no production deploy required and Wrangler/deploy/smoke/promotion steps were SKIPPED. No new production SHA is proven by this workflow.
+- Live `/health`, `/api/status`, `/api/money-loop` and external settlement state were not freshly verifiable in this session. Last documented live state is 2026-10-27 and remains historical.
+- Detailed report: [report/order082-main-audit-20261208.md](report/order082-main-audit-20261208.md).
+
+## Main audit findings
+
+- **P0:** PR #134's pivot deploy would replace the same canonical Worker with a branch whose ancestry is 208 commits behind main. Its guard checks branch-tip stability, not ancestry/current-main freshness. Exact-head CI run #46705626368 is `action_required`. A REQUEST_CHANGES review was filed; no merge or deploy.
+- **P1:** README, AUD_CANON, ARQ_CANON, and the previous progress header carried a 2026-10-27 SHA/live snapshot as if current. This checkpoint updates provenance and labels unverified production/economics UNKNOWN.
+- **P2:** active Worker points to missing `order033-active.js.map`; no runtime bundle changes were made. Large generated Worker/signer bundles lack a clearly identified reproducible source-map/build manifest.
+- CI inventory covers all 27 tracked Node test files; none are missing. Positive source controls include fresh execution-policy reads, bounded body/origin/rate limiting, read-only grant scope, and HTTP_TOOL allowlist/redirect blocking.
+
+## Branch / PR watch
+
+- #134: REQUEST_CHANGES; P0 blocked.
+- #95: RSI branch remains unmerged and based on an older main.
+- #130: terminal Taskmarket no-award reconciliation pending validation.
+- #131/#132: draft PRs based on an older main; rebase/refresh and validate exact heads before consideration.
+- #37: historical radar pivot draft; do not deploy as current production Worker.
+
+## Preservation and safety
+
+Historical checkpoints below are retained verbatim as historical evidence. No historical order, report or branch was deleted. No paid service, new credential, API token, claim, submission, payment, withdrawal, KYC/MFA/CAPTCHA action, or financial signature was used. Owner out-of-plan spend: USD 0 for this audit.
+
+---
+
+## HISTORICAL CHECKPOINT ARCHIVE
+
+The prior checkpoint from 2026-10-27 and all earlier order evidence are preserved below. They are not current production/economic truth without fresh readback.
+
 # ATM CURRENT CHECKPOINT — ORDER-076 MAIN AUDIT
 
 Updated: 2026-10-27  
@@ -302,3 +341,4 @@ GitHub `main` and GitLab mirror are aligned at `a6aef9f60db7ecbe7f5ebc848ce24571
 - Current production `/api/status` readback at `2026-10-18T15:15:59Z` still shows `submission_id=c2fd...`, `pending=1`, `last_external_readback=null`, `accepted=0`, `paid=0`. The evidence record is corrected, but runtime journal was NOT mutated. A supported deterministic ledger transition is still required to clear the stale pending counter.
 - No replacement submission, claim, account/application, owner spend, or runtime deployment was performed. `PAID_EXTERNAL=0`.
 - Evidence record: [taskmarket-readback-2026-10-18.json](https://github.com/simondalmasso/ATM/blob/main/research/current/taskmarket-readback-2026-10-18.json) (pending protected merge of the correlation correction).
+

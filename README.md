@@ -1,28 +1,40 @@
 # ATM — Agent Teller Machine
 
-ATM is a zero-spend Cloudflare Worker intended to convert eligible digital work into externally settled, withdrawable value. Activity, model output, discovered rewards, claims, and submissions are not earnings.
+ATM is a zero-owner-spend Cloudflare Worker intended to convert eligible digital work into externally settled, withdrawable value. Discovery, model output, candidate rewards, claims, and submissions are not earnings.
+
+**Primary metric:** `EXPECTED_REALIZED_USD_PER_HOUR`.
 
 Canonical loop: `DISCOVER -> ECONOMIC GATE -> ACQUIRE -> WORK -> CHECK -> SUBMIT -> SETTLEMENT READBACK -> LEARN`.
 
-## Non-negotiable policy
+## Operating invariants
 
 - `OUT_OF_PLAN_SPEND_USD=0`: no paid APIs/credits, deposits, stakes, trading, gambling, or mining.
-- `UNKNOWN != YES`; missing or stale evidence fails closed.
-- `PAID/SETTLED` requires authoritative external settlement tied to ATM work.
+- `MIN_REWARD_USD >= 100`; unknown reward/cost/eligibility does not pass a gate.
+- `UNKNOWN != YES`; missing, stale, ambiguous, or unsupported source evidence fails closed.
 - CHECK is independent from SUBMIT; retries are bounded and idempotent.
-- Public MCP and temporary ORDER-068 grants are read-only. No signing, claim, submit, payment, or withdrawal authority is granted through them.
-- The private signer is isolated behind its private service binding and limited to bounded Taskmarket claim/submit operations. No private key or seed belongs in the main Worker.
-- GitHub `main` is the sole authoring/deployment source. GitLab is a downstream mirror.
+- `PAID/SETTLED` requires authoritative external settlement tied to the exact ATM task.
+- The public MCP and temporary ORDER-068 grants are read-only. They do not grant claim, submit, signing, payment, or withdrawal authority.
+- The private signer remains behind its private service binding. No raw private key or seed belongs in the main Worker.
+- GitHub `main` is the only authoring/deployment source. GitLab is a downstream mirror.
 
-## Current verified state (2026-10-27)
+## Repository and verification snapshot — 2026-12-08
 
-GitHub `main` is `4be5f1bb56c47d3ae2435f525eadeee6f402fde0`. Exact-head CI, GitLab mirror, and Cloudflare exact-SHA deploy/smoke runs succeeded. A cache-busted production health read reports the same SHA and RUNNING runtime. That is deployment health, not earning health.
+- Canonical GitHub `main`: `752caac86fdd752a6ce7471032ad3b7399115bed` (ORDER-081 leanrea skill integration; 2026-10-28).
+- Exact-main CI run [40724245617](https://github.com/simondalmasso/ATM/actions/runs/40724245617): **SUCCESS**; Worker behavior, Python policy, and repository integrity steps all passed.
+- GitLab mirror run [40724245534](https://github.com/simondalmasso/ATM/actions/runs/40724245534): **SUCCESS**; canonical-main parity step passed.
+- Cloudflare Deploy workflow run [40724295623](https://github.com/simondalmasso/ATM/actions/runs/40724295623): workflow **SUCCESS**, but production-change detection selected **No production deploy required** and all Wrangler/deploy/smoke/promotion steps were skipped. This run is not evidence of a new production deployment.
+- Current production `/health`, `/api/status`, and settlement readbacks could not be verified during the 2026-12-08 audit. The latest canonical live snapshot still available in the repository is dated 2026-10-27; treat it as historical, not current.
+- The detailed audit and limitations are in [report/order082-main-audit-20261208.md](report/order082-main-audit-20261208.md).
 
-Latest live read: discovery DEGRADED (4/7 sources healthy), 30 raw opportunities, 0 admitted; claimed=3, submitted=1, accepted=0, paid=0; one settlement item is pending with a write-uncertain flag; withdrawable=0. The economic watchdog remains RECOVERY_REQUIRED. See [report/order076-main-audit.md](report/order076-main-audit.md) for evidence and safe next action.
+## Current engineering blockers
+
+- PR [#134](https://github.com/simondalmasso/ATM/pull/134) proposes promoting the old `pivot/universal-money-radar-r1` branch to 100% traffic on the same canonical Worker. That branch ancestry is 208 commits behind current `main`; its exact-head guard does not prove freshness. A REQUEST_CHANGES review was filed on 2026-12-08. Do not merge or deploy it until the ancestry/runtime-replacement risk is resolved and exact-head CI is green.
+- PR [#95](https://github.com/simondalmasso/ATM/pull/95) RSI is still open and based on an older main SHA; it is not part of current main and is not production authority.
+- Production economics and settlement figures must be refreshed from authoritative live endpoints before any earning or eligibility claim.
 
 ## Repository map
 
-See [docs/REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md) for canonical paths, evidence hierarchy, and the safe change workflow. Historical orders and old checkpoints are retained as history, not live state.
+See [docs/REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md) for canonical paths, evidence hierarchy, and the safe change workflow. Historical orders, reports, and branches are retained as audit evidence; they are not automatically current operational truth.
 
 ## Canonical runtime
 
@@ -47,8 +59,8 @@ Never count a claim, submission, acceptance estimate, or pending transfer as rea
 
 ## Deployment authority and rollback
 
-The Cloudflare workflow follows successful ATM CI for pushes to `main`, checks the tested SHA, injects that SHA, runs Wrangler dry-runs, stages a candidate at zero traffic, smoke-tests the exact candidate, promotes the tested version, and verifies production with rollback on failure. Do not bypass this workflow or mutate production directly.
+The canonical Cloudflare workflow is the only production deployment path. It checks the tested SHA, stages a candidate without production traffic, smoke-tests the exact candidate, promotes only through its guarded path, verifies production, and rolls back on failure. A workflow marked SUCCESS may still have skipped deployment; inspect job steps and promotion evidence before stating that production changed.
 
 ## Verification
 
-The authoritative required command list is [.github/workflows/ci.yml](.github/workflows/ci.yml). It includes behavioral Node tests, Python unit tests, secret/payout diagnostics, repository hygiene checks, and deployment-path invariants. Use the workflow itself as the complete test inventory; a hand-picked local subset is not equivalent to exact-head CI.
+The authoritative required command list is [.github/workflows/ci.yml](.github/workflows/ci.yml). It contains the full Node behavioral test inventory, Python policy tests, secret/payout diagnostics, and repository-integrity checks. Use that workflow as the complete test inventory; a hand-picked local subset is not equivalent to exact-head CI.
