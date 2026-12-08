@@ -1,46 +1,54 @@
 # ATM — AUD CANON
 
-Updated: 2026-10-27. This file is the current independent-audit summary. Historical claims and metrics from earlier orders are not current unless reverified.
+Updated: 2026-12-08. This is a repository/provenance audit checkpoint, not a live earning or production-health assertion. Historical metrics remain historical unless refreshed from the authoritative source.
 
-## Evidence checked
+## Authority and evidence
 
-- GitHub `main`: `4be5f1bb56c47d3ae2435f525eadeee6f402fde0`.
-- Exact-head CI: [40157484893](https://github.com/simondalmasso/ATM/actions/runs/40157484893) — SUCCESS.
-- GitLab mirror/parity: [40157484920](https://github.com/simondalmasso/ATM/actions/runs/40157484920) — SUCCESS.
-- Cloudflare deploy and production smoke: [40157502856](https://github.com/simondalmasso/ATM/actions/runs/40157502856) — SUCCESS.
-- Cache-busted production `/health` reports the same SHA as GitHub main.
-- Live `/api/status` and `/api/money-loop` were read on 2026-10-27. See [detailed audit](report/order076-main-audit.md).
+- Canonical GitHub `main`: `752caac86fdd752a6ce7471032ad3b7399115bed` (2026-10-28).
+- Exact-main CI [40724245617](https://github.com/simondalmasso/ATM/actions/runs/40724245617): **SUCCESS**; Worker behavior, Python policy, and repository integrity all passed.
+- GitLab mirror [40724245534](https://github.com/simondalmasso/ATM/actions/runs/40724245534): **SUCCESS**; canonical-main parity passed.
+- Cloudflare Deploy workflow [40724295623](https://github.com/simondalmasso/ATM/actions/runs/40724295623): **SUCCESS / NO PRODUCTION DEPLOY REQUIRED**. The deploy steps were skipped. Do not infer a production version change from this workflow status.
+- Live production `/health`, `/api/status`, `/api/money-loop`, and external settlement state were not verifiable during this audit. The last documented live read is 2026-10-27 in [order076 audit](report/order076-main-audit.md); it must not be described as current.
 
 ## Findings
 
-### P1 — No admitted work and no realized earnings
+### P0 — PR #134 risks replacing the canonical Worker with stale code
 
-Discovery is DEGRADED (4/7 sources healthy), 30 raw opportunities were seen, 0 admitted, and 30 rejected. Execution is `IDLE_NO_AUTO_ELIGIBLE_TASK`. This is an economic/admission bottleneck, not a deployment-health failure.
+PR [#134](https://github.com/simondalmasso/ATM/pull/134) adds a pivot-branch deploy job that uploads and promotes a build from `pivot/universal-money-radar-r1` to 100% traffic on the same Worker `atm`. The branch history contains ancestor `2c134097acbfaaf4ff3737c7dfa33bc05c59a06d`, which GitHub's compare API reports as 208 commits behind current main. The PR's `FETCH_HEAD == SOURCE_SHA` condition prevents a branch-moving race; it does not assert ancestry from current main. Its exact PR-head CI run #46705626368 ended `action_required`, not success. A REQUEST_CHANGES review was filed on 2026-12-08. Do not merge/promote until the branch is rebased or isolated and the exact-head verification is green.
 
-### P1 — One external write has uncertain status
+### P1 — Canonical operational documentation had drifted
 
-Status reports claimed=3, submitted=1, accepted=0, paid=0, with one pending settlement item marked `write_uncertain_pending=1`. Money loop reports paid=0 and withdrawable=0. Do not blindly retry, count a submission as income, or widen signer/payment authority. Read back authoritative external state first.
+README, AUD_CANON, ARQ_CANON and the progress header still treated the 2026-10-27 main SHA and live figures as current, although main advanced to 2026-10-28. This checkpoint corrects source provenance and clearly labels production/economic truth as not freshly verified.
 
-### P1 — Persisted Taskmarket signature error needs reconciliation
+### P1 — No current cash outcome is evidenced by this audit
 
-The watchdog retains `RECOVERY_REQUIRED` and an HTTP 400 message about the legacy `taskmarket:<action>:` format. The current signer source uses `taskmarket:market:claim:<taskId>` and `taskmarket:market:submit:<taskId>`; the latest observed status does not establish that the same error is still occurring. The safe next step is read-only task/submission reconciliation, not another speculative code patch.
+The 2026-12-08 audit performed no external task acquisition, claim, submission, retry, settlement mutation, payment, or withdrawal. Current `PAID_EXTERNAL` and `EXPECTED_REALIZED_USD_PER_HOUR` are **UNKNOWN in this audit**, not inferred from historical counters. The last recorded 2026-10-27 observation was 0 paid / 0 withdrawable, 30 raw opportunities and 0 admitted; this is not a current readback.
 
-### P2 — Discovery health is degraded
+### P2 — Bundled runtime source-map reference is orphaned
 
-Three of seven attempted sources failed during the latest discovery read. The current read reports source counts, not enough evidence to infer which failures are transient or whether a source fix would yield an eligible payable task. Capture per-source current errors and freshness before prioritizing adapters.
+The active runtime ends with `//# sourceMappingURL=order033-active.js.map`, but no matching `order033-active.js.map` exists in the current tracked tree. This appears to be a stale build artifact reference. No production bundle edit was made because changing the Worker would trigger a production-relevant deployment path; remove/fix it only with a reproducible build/source-map plan and appropriate tests.
 
-## Security and financial boundaries
+### P2 — Long-lived maintainability debt
 
-- `OUT_OF_PLAN_SPEND_USD=0`; no paid fallbacks, deposits, stakes, or trading.
-- No private key or seed in main Worker; signer remains private and bounded to claim/submit.
-- Public MCP and temporary task grants remain read-only.
-- No arbitrary signing, transfers, withdrawals, or owner approval bypass.
-- Never infer paid/settled from a task listing, claim, submission, or acceptance status alone.
+The active Worker and private signer are large generated/bundled files, with limited visible module boundaries. No package manifest/lockfile or source map was found in the root/runtime tree during this review. The CI is authoritative and comprehensive, but the repository would benefit from reproducible source-to-bundle provenance and explicit toolchain pinning before refactoring runtime code.
 
-## Acceptance criteria for the next runtime fix
+### Positive engineering controls verified
 
-1. Identify the exact pending task/submission ID and read it from the external source without mutation.
-2. Reconcile the latest external response with local idempotency/watchdog records.
-3. If a signature defect remains reproducible, write a regression test that asserts the exact canonical payload/message and error classification.
-4. Run relevant behavioral tests and exact-head CI.
-5. Promote only through the existing guarded workflow; verify the production SHA and the external state after deployment.
+- The CI command inventory covers all 27 tracked `*-TEST.mjs` / `*.test.mjs` test scripts in the current tree; no tracked test file was missing from CI.
+- CI includes Python compilation/unit tests, secret and payout diagnostics, and repository-integrity checks.
+- Runtime inspection found explicit fresh-source policy checks before the Taskmarket execution path, bounded JSON/origin/rate-limit guards, and a read-only grant scope. The HTTP_TOOL evidence path restricts public HTTPS hosts and blocks redirects.
+- HPA media source links are parsed as HTTPS URLs with embedded username/password rejected; model output is not allowed to self-approve claims.
+
+## Scope and non-actions
+
+- No Worker source, signer, workflow, production secret, payout route, cron, task, or wallet was changed.
+- No paid dependency, API credit, token, new credential, claim, submit, payment, or withdrawal was used.
+- No historical order, report, or branch was deleted.
+- This checkpoint changes documentation only. It does not complete the live Cloudflare/settlement verification.
+
+## Next evidence gates
+
+1. Obtain an authorized cache-busted production `/health` and `/api/status` readback; inspect `/api/money-loop` and the exact outstanding submission only through read-only authoritative sources.
+2. Keep the PR #134 P0 source-freshness gate closed until the pivot source is current-main-descended or deployed in isolation.
+3. Reconcile PR #130, #131 and #132 against current main and fresh CI before considering merge; do not rely on their old branch snapshots.
+4. Begin bounty/agent-market research only after this engineering audit checkpoint, and keep all discovered platforms in WATCH/REJECT until free access, explicit agent permission, task-level funding, execution capability, and withdrawable settlement are individually proven.
